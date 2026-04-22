@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>تطبيق البلاك جاك المحترف</title>
+    <style>
+        :root {
+            --bg-color: #0d0d0d;
+            --card-bg: #1a1a1a;
+            --gold: #d4af37;
+            --player-blue: #00a8ff;
+            --dealer-yellow: #fbc531;
+            --danger: #e84118;
+            --success: #4cd137;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background-color: var(--bg-color);
+            color: white;
+            margin: 0;
+            padding: 10px;
+            touch-action: manipulation; /* يمنع الزووم العشوائي */
+        }
+
+        .container {
+            max-width: 500px;
+            margin: auto;
+        }
+
+        /* لوحة الإحصائيات - كبيرة وواضحة */
+        .stats-grid {
+            display: grid;
+            grid-template-columns: 1fr 1fr 1fr;
+            gap: 10px;
+            margin-bottom: 15px;
+        }
+
+        .stat-card {
+            background: var(--card-bg);
+            padding: 10px 5px;
+            border-radius: 12px;
+            border: 1px solid #333;
+            text-align: center;
+        }
+
+        .stat-card label { font-size: 0.7rem; color: #aaa; display: block; }
+        .stat-card span { font-size: 1.3rem; font-weight: bold; color: var(--gold); }
+
+        /* الأقسام والأزرار */
+        .section {
+            background: var(--card-bg);
+            padding: 15px;
+            border-radius: 15px;
+            margin-bottom: 15px;
+            border: 1px solid #222;
+        }
+
+        h3 { margin-top: 0; font-size: 1rem; color: #eee; border-right: 4px solid var(--gold); padding-right: 10px; }
+
+        .cards-grid {
+            display: grid;
+            grid-template-columns: repeat(4, 1fr); /* 4 أزرار في الصف لتكون ضخمة */
+            gap: 12px;
+            margin-top: 10px;
+        }
+
+        button {
+            height: 60px; /* ارتفاع كبير لسهولة الضغط */
+            font-size: 1.4rem;
+            font-weight: bold;
+            border-radius: 12px;
+            border: none;
+            cursor: pointer;
+            transition: 0.1s;
+        }
+
+        .btn-dealer { background: var(--dealer-yellow); color: black; }
+        .btn-player { background: var(--player-blue); color: white; }
+        
+        button:active { transform: scale(0.92); opacity: 0.8; }
+
+        /* منطقة النصيحة */
+        #advice-container {
+            background: #222;
+            padding: 20px;
+            border-radius: 15px;
+            border: 2px solid var(--gold);
+            text-align: center;
+            margin-bottom: 15px;
+        }
+
+        #advice-text { font-size: 1.8rem; font-weight: 900; color: #4cd137; display: block; }
+        #bet-suggestion { font-size: 1.1rem; color: var(--gold); margin-top: 8px; }
+
+        /* أزرار التحكم السفلى */
+        .controls { display: grid; grid-template-columns: 2fr 1fr; gap: 10px; }
+        .next-btn { background: var(--success); color: white; height: 70px; font-size: 1.5rem; }
+        .reset-btn { background: var(--danger); color: white; height: 70px; font-size: 0.9rem; }
+
+        .shoe-select {
+            width: 100%;
+            padding: 12px;
+            background: #333;
+            color: white;
+            border-radius: 10px;
+            margin-bottom: 15px;
+            font-size: 1rem;
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <select id="deck-select" class="shoe-select" onchange="resetShoe()">
+        <option value="6">6 رزم (Decks)</option>
+        <option value="8">8 رزم (Decks)</option>
+        <option value="10">10 رزم (Decks)</option>
+        <option value="12">12 رزم (Decks)</option>
+    </select>
+
+    <div class="stats-grid">
+        <div class="stat-card"><label>العد الجاري</label><span id="running-count">0</span></div>
+        <div class="stat-card" style="border: 2px solid var(--gold);"><label>العد الحقيقي</label><span id="true-count">0.0</span></div>
+        <div class="stat-card"><label>المتبقي</label><span id="decks-left">6.0</span></div>
+    </div>
+
+    <div id="advice-container">
+        <span id="advice-text">ابدأ اللعب</span>
+        <span id="bet-suggestion">الرهان: --</span>
+    </div>
+
+    <div class="section">
+        <h3>كرت الموزع: <span id="selected-dealer" style="color: var(--dealer-yellow);">?</span></h3>
+        <div class="cards-grid" id="dealer-buttons"></div>
+    </div>
+
+    <div class="section">
+        <h3>مجموعك: <span id="player-sum" style="color: var(--player-blue);">0</span></h3>
+        <div class="cards-grid" id="player-buttons"></div>
+    </div>
+
+    <div class="controls">
+        <button class="next-btn" onclick="nextRound()">جولة جديدة ❯</button>
+        <button class="reset-btn" onclick="resetShoe()">تصفير الحذاء</button>
+    </div>
+</div>
+
+<script>
+    let totalDecks, totalCards, cardsDealt, runningCount, playerSum, dealerUpCard, hasAce;
+
+    function init() {
+        totalDecks = parseInt(document.getElementById('deck-select').value);
+        totalCards = totalDecks * 52;
+        cardsDealt = 0;
+        runningCount = 0;
+        resetRound();
+        createBtns();
+    }
+
+    function resetRound() {
+        playerSum = 0;
+        dealerUpCard = 0;
+        hasAce = false;
+        document.getElementById('player-sum').innerText = "0";
+        document.getElementById('selected-dealer').innerText = "?";
+        document.getElementById('advice-text').innerText = "أدخل كروت";
+        document.getElementById('advice-text').style.color = "#4cd137";
+    }
+
+    function createBtns() {
+        const lbls = ['2','3','4','5','6','7','8','9','10','J','Q','K','A'];
+        const vals = [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10, 10, 11];
+        
+        const dDiv = document.getElementById('dealer-buttons');
+        const pDiv = document.getElementById('player-buttons');
+        dDiv.innerHTML = ''; pDiv.innerHTML = '';
+
+        lbls.forEach((l, i) => {
+            let bD = document.createElement('button');
+            bD.innerText = l; bD.className = 'btn-dealer';
+            bD.onclick = () => { dealerUpCard = vals[i]; document.getElementById('selected-dealer').innerText = l; update(vals[i]); };
+            dDiv.appendChild(bD);
+
+            let bP = document.createElement('button');
+            bP.innerText = l; bP.className = 'btn-player';
+            bP.onclick = () => { 
+                if(l === 'A') hasAce = true;
+                playerSum += vals[i];
+                if(playerSum > 21 && hasAce) { playerSum -= 10; hasAce = false; }
+                document.getElementById('player-sum').innerText = playerSum;
+                update(vals[i]);
+            };
+            pDiv.appendChild(bP);
+        });
+    }
+
+    function update(v) {
+        cardsDealt++;
+        if (v >= 2 && v <= 6) runningCount++;
+        else if (v >= 10 || v === 11) runningCount--;
+
+        let rem = Math.max(0.5, (totalCards - cardsDealt) / 52);
+        let tc = runningCount / rem;
+
+        document.getElementById('running-count').innerText = runningCount;
+        document.getElementById('true-count').innerText = tc.toFixed(1);
+        document.getElementById('decks-left').innerText = rem.toFixed(1);
+        
+        advice(tc);
+    }
+
+    function advice(tc) {
+        let txt = "";
+        let bet = (tc <= 1) ? "1 وحدة" : (tc < 3) ? "4 وحدات" : "8 وحدات!!";
+        
+        if (dealerUpCard === 11 && tc >= 3) txt = "تأمين (INSURANCE)";
+        else if (playerSum === 16 && dealerUpCard === 10 && tc >= 0) txt = "توقف (STAND)";
+        else if (playerSum >= 17) txt = "توقف (STAND)";
+        else if (playerSum <= 11) txt = "اسحب (HIT)";
+        else {
+            txt = (dealerUpCard <= 6) ? "توقف (STAND)" : "اسحب (HIT)";
+        }
+
+        document.getElementById('advice-text').innerText = txt;
+        document.getElementById('bet-suggestion').innerText = "الرهان: " + bet;
+    }
+
+    function nextRound() { resetRound(); }
+    function resetShoe() { if(confirm("تصفير الحذاء بالكامل؟")) init(); }
+
+    init();
+</script>
+</body>
+</html>
